@@ -11,8 +11,8 @@ const tableNumber = ref("");
 const pickupTime = ref("asap");
 const orderMessage = ref("");
 const showOrderSummary = ref(false);
-const selectedCategory = ref("all"); //記錄目前選擇的分類，預設 "all" 代表全部
-
+const selectedCategory = ref("all");
+const selectedSweetness = ref("regular");
 const initialQuantities = {};
 meals.forEach((meal) => {
   initialQuantities[meal.id] = 1;
@@ -47,6 +47,12 @@ const filteredMeals = computed(() => {
     return meal.category === selectedCategory.value;
   });
 });
+
+const sweetnessLabels = {
+  regular: "正常糖",
+  half: "半糖",
+  none: "無糖",
+};
 
 //watch() 負責儲存
 watch(
@@ -128,31 +134,32 @@ function addToCart(meal) {
     return;
   }
 
-  //取得這次準備加入的份數
+  const sweetness = meal.hasSweetness ? selectedSweetness.value : null;
+
+  const cartKey = JSON.stringify([meal.id, sweetness]);
   const selectedQuantity = quantities.value[meal.id];
 
   const existingItem = cart.value.find((item) => {
-    return item.mealId === meal.id;
+    return item.cartKey === cartKey;
   });
 
-  //已經有這份餐點，就增加數量
   if (existingItem) {
     existingItem.quantity += selectedQuantity;
   } else {
-    //還沒有這份餐點，就新增項目
     cart.value.push({
+      cartKey,
       mealId: meal.id,
       name: meal.name,
       price: meal.price,
       quantity: selectedQuantity,
+      sweetness,
     });
   }
-  console.log(JSON.stringify(cart.value, null, 2));
 }
 
-function increaseCartQuantity(mealId) {
+function increaseCartQuantity(cartKey) {
   const cartItem = cart.value.find((item) => {
-    return item.mealId === mealId;
+    return item.cartKey === cartKey;
   });
 
   if (!cartItem) {
@@ -162,29 +169,22 @@ function increaseCartQuantity(mealId) {
   cartItem.quantity += 1;
 }
 
-function decreaseCartQuantity(mealId) {
+function decreaseCartQuantity(cartKey) {
   const cartItem = cart.value.find((item) => {
-    return item.mealId === mealId;
+    return item.cartKey === cartKey;
   });
 
-  if (!cartItem) {
+  if (!cartItem || cartItem.quantity <= 1) {
     return;
   }
 
-  if (cartItem.quantity <= 1) {
-    return;
-  }
   cartItem.quantity -= 1;
 }
 
-function removeFromCart(mealId) {
-  //filter() 會建立新陣列，保留條件為 true 的項目。
-  const remainingItems = cart.value.filter((item) => {
-    return item.mealId !== mealId;
+function removeFromCart(cartKey) {
+  cart.value = cart.value.filter((item) => {
+    return item.cartKey !== cartKey;
   });
-
-  //把篩選結果放回購物車。
-  cart.value = remainingItems;
 }
 
 function validateOrder() {
@@ -237,14 +237,15 @@ watch(
   { deep: true },
 );
 </script>
-
 <template>
   <main>
     <h1>日常食堂</h1>
 
-    <fieldset>
+    <!-- 用餐方式 -->
+    <fieldset class="dining-panel">
       <legend>用餐方式</legend>
-      <label>
+
+      <label class="dining-option">
         <input
           type="radio"
           name="dining-type"
@@ -254,7 +255,7 @@ watch(
         外帶
       </label>
 
-      <label>
+      <label class="dining-option">
         <input
           type="radio"
           name="dining-type"
@@ -264,8 +265,12 @@ watch(
         內用
       </label>
 
-      <div v-if="diningType === 'dine-in'">
+      <div
+        v-if="diningType === 'dine-in'"
+        class="dining-field"
+      >
         <label for="table-number">內用桌號</label>
+
         <select
           id="table-number"
           v-model="tableNumber"
@@ -276,7 +281,11 @@ watch(
           <option value="3">3 號桌</option>
         </select>
       </div>
-      <div v-if="diningType === 'takeout'">
+
+      <div
+        v-if="diningType === 'takeout'"
+        class="dining-field"
+      >
         <label for="pickup-time">取餐時間</label>
 
         <select
@@ -290,98 +299,145 @@ watch(
       </div>
     </fieldset>
 
-    <h2>餐點清單</h2>
-    <label for="meal-category">餐點分類</label>
+    <!-- 標題與分類移到左右兩欄外面 -->
+    <div class="menu-toolbar">
+      <h2 id="menu-title">餐點清單</h2>
 
-    <select
-      id="meal-category"
-      v-model="selectedCategory"
-    >
-      <option value="all">全部</option>
-      <option value="main">主餐</option>
-      <option value="snack">點心</option>
-      <option value="drink">飲料</option>
-    </select>
+      <div class="category-filter">
+        <label for="meal-category">餐點分類</label>
 
-    <p v-if="filteredMeals.length === 0">
-      這個分類目前沒有餐點，請看看其他分類。
-    </p>
-
-    <div class="meal-grid">
-      <MealCard
-        v-for="meal in filteredMeals"
-        :key="meal.id"
-        :name="meal.name"
-        :price="meal.price"
-        :description="meal.description"
-        :is-available="meal.isAvailable"
-        :quantity="quantities[meal.id]"
-        :max-quantity="maxQuantity"
-        @increase="increaseMealQuantity(meal.id)"
-        @decrease="decreaseMealQuantity(meal.id)"
-        @add-to-cart="addToCart(meal)"
-      />
+        <select
+          id="meal-category"
+          v-model="selectedCategory"
+        >
+          <option value="all">全部</option>
+          <option value="main">主餐</option>
+          <option value="snack">點心</option>
+          <option value="drink">飲料</option>
+        </select>
+      </div>
     </div>
 
-    <section>
-      <h2>購物車</h2>
-      <p>共 {{ cartItemCount }} 份餐點</p>
-      <button
-        type="button"
-        :disabled="cart.length === 0"
-        @click="clearCart"
+    <!-- 左側菜單、右側購物車 -->
+    <div class="ordering-layout">
+      <section
+        class="menu-panel"
+        aria-labelledby="menu-title"
       >
-        清空購物車
-      </button>
-      <p v-if="cart.length === 0">尚未加入餐點。</p>
-      <ul>
-        <li
-          v-for="item in cart"
-          :key="item.mealId"
+        <p v-if="filteredMeals.length === 0">
+          這個分類目前沒有餐點，請看看其他分類。
+        </p>
+
+        <div class="meal-grid">
+          <MealCard
+            v-for="meal in filteredMeals"
+            :key="meal.id"
+            :name="meal.name"
+            :price="meal.price"
+            :description="meal.description"
+            :has-sweetness="meal.hasSweetness"
+            :sweetness="selectedSweetness"
+            @change-sweetness="selectedSweetness = $event"
+            :is-available="meal.isAvailable"
+            :quantity="quantities[meal.id]"
+            :max-quantity="maxQuantity"
+            @increase="increaseMealQuantity(meal.id)"
+            @decrease="decreaseMealQuantity(meal.id)"
+            @add-to-cart="addToCart(meal)"
+          />
+        </div>
+      </section>
+
+      <section
+        class="cart-panel"
+        aria-labelledby="cart-title"
+      >
+        <h2 id="cart-title">購物車</h2>
+        <p>共 {{ cartItemCount }} 份餐點</p>
+
+        <p v-if="cart.length === 0">尚未加入餐點。</p>
+
+        <ul class="cart-list">
+          <li
+            v-for="item in cart"
+            :key="item.cartKey"
+            class="cart-item"
+          >
+            <p class="cart-item-text">
+              {{ item.name }}
+              <span v-if="item.sweetness">
+                （{{ sweetnessLabels[item.sweetness] }}） </span
+              >× {{ item.quantity }}： NT${{ item.price * item.quantity }}
+            </p>
+
+            <div class="cart-item-actions">
+              <button
+                type="button"
+                :aria-label="`增加一份${item.name}`"
+                @click="increaseCartQuantity(item.cartKey)"
+              >
+                +
+              </button>
+
+              <button
+                type="button"
+                :aria-label="`減少一份${item.name}`"
+                :disabled="item.quantity <= 1"
+                @click="decreaseCartQuantity(item.cartKey)"
+              >
+                -
+              </button>
+
+              <button
+                type="button"
+                :aria-label="`移除${item.name}`"
+                @click="removeFromCart(item.cartKey)"
+              >
+                移除
+              </button>
+            </div>
+          </li>
+        </ul>
+
+        <CartTotal
+          label="購物車合計"
+          :total="cartTotal"
+        />
+
+        <div class="cart-actions">
+          <button
+            class="checkout-button"
+            type="button"
+            @click="validateOrder"
+          >
+            確認訂單
+          </button>
+
+          <button
+            class="clear-cart-button"
+            type="button"
+            :disabled="cart.length === 0"
+            @click="clearCart"
+          >
+            清空購物車
+          </button>
+        </div>
+
+        <p
+          class="order-message"
+          role="status"
         >
-          {{ item.name }}x{{ item.quantity }}:NT${{
-            item.price * item.quantity
-          }}
-          <button
-            type="button"
-            @click="increaseCartQuantity(item.mealId)"
-          >
-            +
-          </button>
-          <button
-            type="button"
-            @click="decreaseCartQuantity(item.mealId)"
-            :disabled="item.quantity <= 1"
-          >
-            -
-          </button>
-          <button
-            type="button"
-            @click="removeFromCart(item.mealId)"
-          >
-            移除
-          </button>
-        </li>
-      </ul>
-      <CartTotal
-        label="購物車合計"
-        :total="cartTotal"
-      />
-      <button
-        type="button"
-        @click="validateOrder"
-      >
-        確認訂單
-      </button>
+          {{ orderMessage }}
+        </p>
+      </section>
+    </div>
 
-      <p role="status">{{ orderMessage }}</p>
-    </section>
-
+    <!-- 訂單摘要 -->
     <OrderSummary
       v-if="showOrderSummary"
       :dining-type="diningType"
       :table-number="tableNumber"
-      :pickup-time-text="pickupTime"
+      :pickup-time-text="pickupTimeText"
       :items="cart"
       :total="cartTotal"
     />
