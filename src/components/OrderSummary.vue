@@ -33,7 +33,7 @@ const sweetnessLabels = {
 
 <template>
   <section class="order-summary">
-    <h2>請確認訂單</h2>
+    <h2>餐點明細</h2>
 
     <p>用餐方式：{{ diningType === "dine-in" ? "內用" : "外帶" }}</p>
     <p v-if="diningType === 'dine-in'">桌號：{{ tableNumber }} 號桌</p>

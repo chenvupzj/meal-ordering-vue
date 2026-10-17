@@ -10,9 +10,43 @@ const diningType = ref("takeout");
 const tableNumber = ref("");
 const pickupTime = ref("asap");
 const orderMessage = ref("");
-const showOrderSummary = ref(false);
 const selectedCategory = ref("all");
 const selectedSweetness = ref("regular");
+const orderDialog = ref(null);
+const customerName = ref("");
+const customerPhone = ref("");
+const dialogMessage = ref("");
+
+function submitOrder() {
+  dialogMessage.value = "";
+
+  if (diningType.value === "dine-in") {
+    if (tableNumber.value === "") {
+      dialogMessage.value = "請選擇桌號";
+      return;
+    }
+  } else {
+    if (customerName.value.trim() === "") {
+      dialogMessage.value = "請填寫取餐人姓名";
+      return;
+    }
+
+    const phone = customerPhone.value.trim();
+
+    if (phone === "") {
+      dialogMessage.value = "請填寫聯絡手機";
+      return;
+    }
+
+    if (!/^09[0-9]{8}$/.test(phone)) {
+      dialogMessage.value = "請填寫 09 開頭的 10 碼手機號碼，不含空格或連字號";
+      return;
+    }
+  }
+
+  dialogMessage.value = "資料確認完成，目前尚未送出訂單。";
+}
+
 const initialQuantities = {};
 meals.forEach((meal) => {
   initialQuantities[meal.id] = 1;
@@ -54,6 +88,13 @@ const sweetnessLabels = {
   none: "無糖",
 };
 
+watch(
+  [customerName, customerPhone, diningType, tableNumber, pickupTime],
+  () => {
+    dialogMessage.value = "";
+  },
+);
+
 //watch() 負責儲存
 watch(
   cart,
@@ -87,14 +128,19 @@ function loadCart() {
       return (
         item !== null &&
         typeof item === "object" &&
+        typeof item.cartKey === "string" &&
         typeof item.mealId === "string" &&
         typeof item.name === "string" &&
         Number.isFinite(item.price) &&
         item.price >= 0 &&
         Number.isInteger(item.quantity) &&
-        item.quantity >= 1
+        item.quantity >= 1 &&
+        (item.sweetness === null ||
+          ["regular", "half", "none"].includes(item.sweetness)) &&
+        item.cartKey === JSON.stringify([item.mealId, item.sweetness])
       );
     });
+
     if (!isValid) {
       return [];
     }
@@ -188,8 +234,7 @@ function removeFromCart(cartKey) {
 }
 
 function validateOrder() {
-  //先隱藏舊摘要
-  showOrderSummary.value = false;
+  dialogMessage.value = "";
   orderMessage.value = "";
 
   if (cart.value.length === 0) {
@@ -208,13 +253,7 @@ function validateOrder() {
     }
   }
 
-  if (diningType.value === "dine-in" && tableNumber.value === "") {
-    orderMessage.value = "請選擇桌號";
-    return;
-  }
-
-  orderMessage.value = "資料檢查通過，尚未送出訂單。";
-  showOrderSummary.value = true;
+  orderDialog.value.showModal();
 }
 
 function clearCart() {
@@ -232,7 +271,6 @@ watch(
   [cart, diningType, tableNumber, pickupTime],
   () => {
     orderMessage.value = "";
-    showOrderSummary.value = false;
   },
   { deep: true },
 );
@@ -240,64 +278,6 @@ watch(
 <template>
   <main>
     <h1>日常食堂</h1>
-
-    <!-- 用餐方式 -->
-    <fieldset class="dining-panel">
-      <legend>用餐方式</legend>
-
-      <label class="dining-option">
-        <input
-          type="radio"
-          name="dining-type"
-          value="takeout"
-          v-model="diningType"
-        />
-        外帶
-      </label>
-
-      <label class="dining-option">
-        <input
-          type="radio"
-          name="dining-type"
-          value="dine-in"
-          v-model="diningType"
-        />
-        內用
-      </label>
-
-      <div
-        v-if="diningType === 'dine-in'"
-        class="dining-field"
-      >
-        <label for="table-number">內用桌號</label>
-
-        <select
-          id="table-number"
-          v-model="tableNumber"
-        >
-          <option value="">請選擇桌號</option>
-          <option value="1">1 號桌</option>
-          <option value="2">2 號桌</option>
-          <option value="3">3 號桌</option>
-        </select>
-      </div>
-
-      <div
-        v-if="diningType === 'takeout'"
-        class="dining-field"
-      >
-        <label for="pickup-time">取餐時間</label>
-
-        <select
-          id="pickup-time"
-          v-model="pickupTime"
-        >
-          <option value="asap">儘快取餐</option>
-          <option value="30">30 分鐘後</option>
-          <option value="60">60 分鐘後</option>
-        </select>
-      </div>
-    </fieldset>
 
     <!-- 標題與分類移到左右兩欄外面 -->
     <div class="menu-toolbar">
@@ -433,14 +413,111 @@ watch(
     </div>
 
     <!-- 訂單摘要 -->
-    <OrderSummary
-      v-if="showOrderSummary"
-      :dining-type="diningType"
-      :table-number="tableNumber"
-      :pickup-time-text="pickupTimeText"
-      :items="cart"
-      :total="cartTotal"
-    />
+    <dialog
+      ref="orderDialog"
+      class="order-dialog"
+      aria-labelledby="order-dialog-title"
+    >
+      <button
+        type="button"
+        @click="orderDialog.close()"
+      >
+        返回修改
+      </button>
+      <h2 id="order-dialog-title">請確認訂單</h2>
+      <!-- 用餐方式 -->
+      <fieldset class="dining-panel">
+        <legend>用餐方式</legend>
+
+        <label class="dining-option">
+          <input
+            type="radio"
+            name="dining-type"
+            value="takeout"
+            v-model="diningType"
+          />
+          外帶
+        </label>
+
+        <label class="dining-option">
+          <input
+            type="radio"
+            name="dining-type"
+            value="dine-in"
+            v-model="diningType"
+          />
+          內用
+        </label>
+
+        <div
+          v-if="diningType === 'dine-in'"
+          class="dining-field"
+        >
+          <label for="table-number">內用桌號</label>
+
+          <select
+            id="table-number"
+            v-model="tableNumber"
+          >
+            <option value="">請選擇桌號</option>
+            <option value="1">1 號桌</option>
+            <option value="2">2 號桌</option>
+            <option value="3">3 號桌</option>
+          </select>
+        </div>
+
+        <div
+          v-if="diningType === 'takeout'"
+          class="dining-field"
+        >
+          <label for="pickup-time">取餐時間</label>
+
+          <select
+            id="pickup-time"
+            v-model="pickupTime"
+          >
+            <option value="asap">儘快取餐</option>
+            <option value="30">30 分鐘後</option>
+            <option value="60">60 分鐘後</option>
+          </select>
+
+          <label for="customer-name">取餐人姓名</label>
+          <input
+            id="customer-name"
+            type="text"
+            autocomplete="name"
+            maxlength="50"
+            v-model="customerName"
+          />
+
+          <label for="customer-phone">聯絡電話</label>
+          <input
+            id="customer-phone"
+            type="tel"
+            autocomplete="tel"
+            v-model="customerPhone"
+          />
+          <p>請輸入 09 開頭的 10 碼手機號碼，不含空格或連字號。</p>
+        </div>
+      </fieldset>
+
+      <OrderSummary
+        :dining-type="diningType"
+        :table-number="tableNumber"
+        :pickup-time-text="pickupTimeText"
+        :items="cart"
+        :total="cartTotal"
+      />
+      <p role="status">{{ dialogMessage }}</p>
+
+      <button
+        class="checkout-button"
+        type="button"
+        @click="submitOrder"
+      >
+        送出訂單
+      </button>
+    </dialog>
   </main>
 </template>
 
